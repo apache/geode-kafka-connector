@@ -14,11 +14,13 @@
  */
 package org.apache.geode.kafka.converter;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaAndValue;
+import org.apache.kafka.connect.errors.DataException;
 import org.apache.kafka.connect.storage.Converter;
 
 import org.apache.geode.pdx.JSONFormatter;
@@ -33,28 +35,63 @@ public class JsonPdxConverter implements Converter {
   @Override
   public void configure(Map<String, ?> configs, boolean isKey) {
     if (configs != null) {
-      configs.forEach((key, value) -> internalConfig.put(key, (String) value));
+      configs.forEach(
+          (key, value) -> internalConfig.put(key, value == null ? null : String.valueOf(value)));
     }
   }
 
   @Override
   public byte[] fromConnectData(String topic, Schema schema, Object value) {
+    if (value == null) {
+      return null;
+    }
+    if (!(value instanceof PdxInstance)) {
+      throw new DataException("Expected a PdxInstance value but received "
+          + value.getClass().getName());
+    }
     PdxInstance pdxInstanceValue = (PdxInstance) value;
     byte[] jsonBytes = getJsonBytes(pdxInstanceValue);
     if (!shouldAddTypeAnnotation()) {
       return jsonBytes;
     }
-    String jsonString = new String(jsonBytes);
+    String jsonString = new String(jsonBytes, StandardCharsets.UTF_8);
     if (!jsonString.contains(JSON_TYPE_ANNOTATION)) {
       jsonString = jsonString.replaceFirst("\\{",
           "{" + JSON_TYPE_ANNOTATION + " : \"" + pdxInstanceValue.getClassName() + "\",");
     }
-    return jsonString.getBytes();
+    return jsonString.getBytes(StandardCharsets.UTF_8);
   }
 
   @Override
   public SchemaAndValue toConnectData(String topic, byte[] value) {
-    return new SchemaAndValue(null, JSONFormatter.fromJSON(value));
+    if (value == null) {
+      return new SchemaAndValue(null, null);
+    }
+    String json = new String(value, StandardCharsets.UTF_8);
+    if (isJsonNullLiteral(json)) {
+      return new SchemaAndValue(null, null);
+    }
+    try {
+      return new SchemaAndValue(null, JSONFormatter.fromJSON(value));
+    } catch (RuntimeException e) {
+      throw new DataException("Unable to parse JSON value", e);
+    }
+  }
+
+  private static boolean isJsonNullLiteral(String json) {
+    int start = 0;
+    int end = json.length();
+    while (start < end && isJsonWhitespace(json.charAt(start))) {
+      start++;
+    }
+    while (end > start && isJsonWhitespace(json.charAt(end - 1))) {
+      end--;
+    }
+    return "null".equals(json.substring(start, end));
+  }
+
+  private static boolean isJsonWhitespace(char character) {
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r';
   }
 
   byte[] getJsonBytes(PdxInstance pdxInstanceValue) {
