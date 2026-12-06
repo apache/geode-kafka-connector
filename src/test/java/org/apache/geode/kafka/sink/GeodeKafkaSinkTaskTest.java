@@ -93,4 +93,43 @@ public class GeodeKafkaSinkTaskTest {
     task.put(records, batchRecordsMap);
     assertNotNull(batchRecordsMap.get("region"));
   }
+
+  @Test
+  public void nullValueWithRemoveBehaviorQueuesARegionRemoval() {
+    GeodeKafkaSinkTask task = new GeodeKafkaSinkTask();
+    HashMap<String, String> props = createTestSinkProps();
+    SinkRecord tombstone = mock(SinkRecord.class);
+    when(tombstone.topic()).thenReturn("topic");
+    when(tombstone.value()).thenReturn(null);
+    when(tombstone.key()).thenReturn("key");
+    HashMap<String, BatchRecords> batches = new HashMap<>();
+    BatchRecords batch = mock(BatchRecords.class);
+    batches.put("region", batch);
+    task.configure(new GeodeSinkConnectorConfig(props));
+    task.setRegionNameToRegion(new HashMap<>());
+
+    task.put(java.util.Collections.singletonList(tombstone), batches);
+
+    verify(batch, times(1)).addRemoveOperation(tombstone);
+  }
+
+  @Test
+  public void nullValueWithAddBehaviorQueuesANullUpdateAndDoesNotRemove() {
+    GeodeKafkaSinkTask task = new GeodeKafkaSinkTask();
+    HashMap<String, String> props = createTestSinkProps();
+    props.put(NULL_VALUES_BEHAVIOR, "ADD");
+    SinkRecord nullUpdate = mock(SinkRecord.class);
+    when(nullUpdate.topic()).thenReturn("topic");
+    when(nullUpdate.value()).thenReturn(null);
+    when(nullUpdate.key()).thenReturn("key");
+    HashMap<String, BatchRecords> batches = new HashMap<>();
+    BatchRecords batch = mock(BatchRecords.class);
+    batches.put("region", batch);
+    task.configure(new GeodeSinkConnectorConfig(props));
+    task.setRegionNameToRegion(new HashMap<>());
+
+    task.put(java.util.Collections.singletonList(nullUpdate), batches);
+
+    verify(batch, times(1)).addUpdateOperation(nullUpdate, false);
+  }
 }

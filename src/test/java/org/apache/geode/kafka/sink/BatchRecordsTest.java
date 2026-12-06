@@ -21,7 +21,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.Map;
 
 import org.apache.kafka.connect.sink.SinkRecord;
 import org.junit.Test;
@@ -92,6 +94,34 @@ public class BatchRecordsTest {
     records.executeOperations(region);
     verify(region, times(1)).putAll(any());
     verify(region, times(1)).removeAll(any());
+  }
+
+  @Test
+  public void addBehaviorBatchesNullAsAnUpdateAndLeavesRemoveListEmpty() {
+    Region<Object, Object> region = mock(Region.class);
+    BatchRecords records = new BatchRecords();
+    SinkRecord record = new SinkRecord("topic", 0, null, "key", null, null, 0L);
+
+    records.addUpdateOperation(record, false);
+    records.executeOperations(region);
+
+    Map<Object, Object> expectedUpdates = new HashMap<>();
+    expectedUpdates.put("key", null);
+    verify(region).putAll(expectedUpdates);
+    verify(region).removeAll(Collections.emptyList());
+  }
+
+  @Test
+  public void removeBehaviorExecutesKeyRemovalWithoutPuttingAnUpdate() {
+    Region<Object, Object> region = mock(Region.class);
+    BatchRecords records = new BatchRecords();
+    SinkRecord record = new SinkRecord("topic", 0, null, "key", null, null, 0L);
+
+    records.addRemoveOperation(record);
+    records.executeOperations(region);
+
+    verify(region).putAll(Collections.emptyMap());
+    verify(region).removeAll(Collections.singletonList("key"));
   }
 
 
